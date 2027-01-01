@@ -1,16 +1,18 @@
 package com.hyperisland.download.island
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.Icon
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.core.app.NotificationCompat
-import androidx.core.app.NotificationManagerCompat
 import com.hyperisland.download.MainActivity
 import com.hyperisland.download.R
 import com.hyperisland.download.model.DownloadInfo
@@ -20,8 +22,8 @@ import com.hyperisland.download.util.IconResolver
 
 /**
  * Renders download progress directly onto HyperOS 3 Hyper Island via Android 16's official
- * Live Updates API (POST_PROMOTED_NOTIFICATIONS + NotificationCompat.ProgressStyle +
- * setRequestPromotedOngoing + setShortCriticalText).
+ * Live Updates API (POST_PROMOTED_NOTIFICATIONS + Notification.ProgressStyle +
+ * android.requestPromotedOngoing + setShortCriticalText).
  *
  * Works without root, without Xiaomi whitelist, and without music waveform!
  */
@@ -29,6 +31,7 @@ object NativeHyperIslandManager {
 
     private const val CHANNEL_ID = "hyper_live_download_updates_v3"
     private const val NOTIFICATION_ID = 9016
+    private const val EXTRA_REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var autoDismissRunnable: Runnable? = null
@@ -90,43 +93,41 @@ object NativeHyperIslandManager {
             else -> "$safePercent%"
         }
 
-        val progressStyle = NotificationCompat.ProgressStyle()
-            .setStyledByProgress(true)
-            .setProgressSegments(
-                listOf(
-                    NotificationCompat.ProgressStyle.Segment(100)
-                        .setColor(accentColorInt)
-                )
-            )
-            .apply {
-                if (info.isIndeterminate && !info.isFinished) {
-                    setProgressIndeterminate(true)
-                } else {
-                    setProgress(if (info.isFinished) 100 else safePercent)
-                }
-            }
-
         val tapIntent = buildTapPendingIntent(context, info)
         val dismissActionIntent = buildDismissPendingIntent(context)
 
-        val notifBuilder = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_download_island)
-            .setLargeIcon(iconBitmap)
-            .setContentTitle(titleLine)
-            .setContentText(detailLine)
-            .setSubText(info.sourceApp.displayName)
-            .setContentIntent(tapIntent)
-            .setOngoing(!info.isFinished)
-            .setAutoCancel(info.isFinished)
-            .setOnlyAlertOnce(isUpdate)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setRequestPromotedOngoing(true)
-            .setShortCriticalText(chipText)
-            .setStyle(progressStyle)
-            .addAction(0, "Ẩn", dismissActionIntent)
-
-        val notification = notifBuilder.build()
+        val notification: Notification = if (Build.VERSION.SDK_INT >= 36) {
+            buildApi36LiveUpdateNotification(
+                context = context,
+                titleLine = titleLine,
+                detailLine = detailLine,
+                subText = info.sourceApp.displayName,
+                chipText = chipText,
+                safePercent = safePercent,
+                accentColorInt = accentColorInt,
+                iconBitmap = iconBitmap,
+                isIndeterminate = info.isIndeterminate,
+                isFinished = info.isFinished,
+                isUpdate = isUpdate,
+                tapIntent = tapIntent,
+                dismissActionIntent = dismissActionIntent
+            )
+        } else {
+            NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_download_island)
+                .setLargeIcon(iconBitmap)
+                .setContentTitle(titleLine)
+                .setContentText(detailLine)
+                .setSubText(info.sourceApp.displayName)
+                .setContentIntent(tapIntent)
+                .setOngoing(!info.isFinished)
+                .setAutoCancel(info.isFinished)
+                .setOnlyAlertOnce(isUpdate)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setProgress(100, safePercent, info.isIndeterminate && !info.isFinished)
+                .addAction(0, "Ẩn", dismissActionIntent)
+                .build()
+        }
 
         if (!hasLoggedPromotionStatus) {
             hasLoggedPromotionStatus = true
@@ -159,6 +160,65 @@ object NativeHyperIslandManager {
         }
     }
 
+    private fun buildApi36LiveUpdateNotification(
+        context: Context,
+        titleLine: String,
+        detailLine: String,
+        subText: String,
+        chipText: String,
+        safePercent: Int,
+        accentColorInt: Int,
+        iconBitmap: android.graphics.Bitmap,
+        isIndeterminate: Boolean,
+        isFinished: Boolean,
+        isUpdate: Boolean,
+        tapIntent: PendingIntent,
+        dismissActionIntent: PendingIntent
+    ): Notification {
+        val progressStyle = Notification.ProgressStyle()
+            .setStyledByProgress(true)
+            .setProgressSegments(
+                listOf(
+                    Notification.ProgressStyle.Segment(100)
+                        .setColor(accentColorInt)
+                )
+            )
+            .apply {
+                if (isIndeterminate && !isFinished) {
+                    setProgressIndeterminate(true)
+                } else {
+                    setProgress(if (isFinished) 100 else safePercent)
+                }
+            }
+
+        val dismissAction = Notification.Action.Builder(
+            null as Icon?,
+            "Ẩn",
+            dismissActionIntent
+        ).build()
+
+        val promoExtras = Bundle().apply {
+            putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true)
+        }
+
+        return Notification.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_download_island)
+            .setLargeIcon(iconBitmap)
+            .setContentTitle(titleLine)
+            .setContentText(detailLine)
+            .setSubText(subText)
+            .setContentIntent(tapIntent)
+            .setOngoing(!isFinished)
+            .setAutoCancel(isFinished)
+            .setOnlyAlertOnce(isUpdate)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setShortCriticalText(chipText)
+            .addExtras(promoExtras)
+            .setStyle(progressStyle)
+            .addAction(dismissAction)
+            .build()
+    }
+
     fun dismiss(context: Context) {
         cancelPendingDismiss()
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -169,8 +229,10 @@ object NativeHyperIslandManager {
     }
 
     fun canPostPromotedNotifications(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < 36) return false
         return try {
-            NotificationManagerCompat.from(context).canPostPromotedNotifications()
+            val nm = context.getSystemService(NotificationManager::class.java)
+            nm?.canPostPromotedNotifications() ?: false
         } catch (_: Throwable) {
             false
         }
