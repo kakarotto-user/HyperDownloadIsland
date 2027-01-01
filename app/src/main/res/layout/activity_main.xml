@@ -26,7 +26,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Hyper Island gốc (không sóng nhạc) • Kết nối trực tiếp PackageInstaller + Chrome"
+            android:text="Android 16 Live Updates trên Hyper Island (không Root, không sóng nhạc)"
             android:textColor="#9A9AA8"
             android:textSize="13sp" />
 
@@ -67,7 +67,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
-                    android:text="Cài đặt thông báo app (Bật Hyper Island)"
+                    android:text="Bật Live Updates / Hyper Island"
                     app:cornerRadius="12dp" />
 
                 <com.google.android.material.button.MaterialButton
@@ -85,7 +85,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="Quyền Đọc thông báo (cho Chrome)"
+                    android:text="Quyền Đọc thông báo (cho Chrome &amp; CH Play)"
                     app:cornerRadius="12dp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
@@ -160,7 +160,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Kiểm tra Native Hyper Island"
+                    android:text="Kiểm tra Hyper Island (Live Updates)"
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
                     android:textStyle="bold" />
@@ -169,7 +169,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="Hiển thị vòng tròn tiến độ + thanh tiến độ gốc của HyperOS 3, dùng icon app thật, không có sóng nhạc."
+                    android:text="Bấm Chạy thử rồi vuốt về màn hình chính để xem % hiện thẳng trên viên thuốc Hyper Island (không sóng nhạc, kèm thanh tiến độ + dung lượng)."
                     android:textColor="#9A9AA8"
                     android:textSize="13sp" />
 

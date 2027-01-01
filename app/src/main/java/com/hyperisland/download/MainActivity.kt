@@ -126,7 +126,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupButtons() {
         btnAppNotifSettings.setOnClickListener {
-            openAppNotificationSettings()
+            openLiveUpdatesSettings()
         }
 
         btnNotificationPerm.setOnClickListener {
@@ -153,26 +153,30 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun openAppNotificationSettings() {
-        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-            putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-        }
-        try {
-            startActivity(intent)
-        } catch (_: Exception) {
-            startActivity(
-                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                    data = "package:$packageName".toUri()
-                }
-            )
+    private fun openLiveUpdatesSettings() {
+        // Android 16 official Live Updates / Promoted Notifications settings screen
+        val intents = listOf(
+            Intent("android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS").apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            },
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            },
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = "package:$packageName".toUri()
+            }
+        )
+        for (intent in intents) {
+            try {
+                startActivity(intent)
+                return
+            } catch (_: Exception) {
+            }
         }
     }
 
     private fun refreshDiagnostics() {
-        val supportIsland = NativeHyperIslandManager.isSupportIsland()
-        val focusProtocol = NativeHyperIslandManager.getFocusProtocolVersion(this)
-        val hasFocus = NativeHyperIslandManager.hasFocusPermission(this)
-        val kitSupported = NativeHyperIslandManager.isKitSupported(this)
+        val canPromote = NativeHyperIslandManager.canPostPromotedNotifications(this)
         val directActive = DirectPackageInstallerMonitor.isRegistered
         val listenerEnabled = isNotificationListenerEnabled()
         val listenerBound = DownloadNotificationListener.isConnected
@@ -186,10 +190,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         tvDiagnostics.text = buildString {
-            append("• Hyper Island gốc: ")
-            append(if (supportIsland) "Có hỗ trợ (Protocol v$focusProtocol, ${Build.MANUFACTURER})\n" else "Không phát hiện cờ Island\n")
-            append("• Quyền Focus/Island: ")
-            append(if (hasFocus) "Đã bật ✓ (Kit: ${if (kitSupported) "OK" else "Fallback"})\n" else "Chưa bật (Bấm nút bên dưới để kiểm tra)\n")
+            append("• Android API: ${Build.VERSION.SDK_INT} (${Build.MANUFACTURER})\n")
+            append("• Live Updates / Hyper Island: ")
+            append(if (canPromote) "Đã bật ✓\n" else "Chưa bật (Bấm nút xanh bên dưới để bật)\n")
             append("• Kết nối thẳng CH Play (PackageInstaller): ")
             append(if (directActive) "Đang chạy ✓\n" else "Chưa kích hoạt\n")
             append("• Cầu nối Chrome/Tải file: ")
@@ -216,11 +219,11 @@ class MainActivity : AppCompatActivity() {
     private fun startSimulation() {
         stopSimulation()
         isSimulating = true
-        simPercent = 0
+        simPercent = 4
         val totalGb = 2.5
         val playIcon = IconResolver.resolveAppIcon(this, SourceApp.PLAY_STORE.packageName)
 
-        DebugLogStore.log("Test", "Bắt đầu chạy thử Native Hyper Island (không sóng nhạc)")
+        DebugLogStore.log("Test", "Bắt đầu chạy thử Android 16 Live Updates (Hyper Island không sóng nhạc)")
 
         val runnable = object : Runnable {
             override fun run() {
@@ -234,7 +237,7 @@ class MainActivity : AppCompatActivity() {
 
                 val isDone = simPercent >= 100
                 val info = DownloadInfo(
-                    key = "sim_native_test",
+                    key = "sim_live_test",
                     sourceApp = SourceApp.PLAY_STORE,
                     title = "Genshin Impact (Test)",
                     percent = simPercent,
@@ -248,8 +251,8 @@ class MainActivity : AppCompatActivity() {
                 NativeHyperIslandManager.showOrUpdate(this@MainActivity, info)
 
                 if (!isDone) {
-                    simPercent = (simPercent + 5).coerceAtMost(100)
-                    handler.postDelayed(this, 450L)
+                    simPercent = (simPercent + 4).coerceAtMost(100)
+                    handler.postDelayed(this, 600L)
                 } else {
                     isSimulating = false
                 }

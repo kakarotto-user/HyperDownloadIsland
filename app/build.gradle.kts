@@ -10,9 +10,9 @@ android {
     defaultConfig {
         applicationId = "com.hyperisland.download"
         minSdk = 29
-        targetSdk = 35
-        versionCode = 3
-        versionName = "2.1"
+        targetSdk = 36
+        versionCode = 4
+        versionName = "3.0"
     }
 
     buildTypes {
@@ -36,8 +36,7 @@ android {
 }
 
 dependencies {
-    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
-    implementation("io.github.d4viddf:hyperisland_kit:0.4.5")
 }

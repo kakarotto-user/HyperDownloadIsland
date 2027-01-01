@@ -1,54 +1,52 @@
 package com.hyperisland.download.island
 
-import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.drawable.Icon
-import android.os.Bundle
+import android.graphics.Color
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
 import androidx.core.app.NotificationCompat
-import androidx.core.net.toUri
+import androidx.core.app.NotificationManagerCompat
 import com.hyperisland.download.MainActivity
 import com.hyperisland.download.R
 import com.hyperisland.download.model.DownloadInfo
+import com.hyperisland.download.service.IslandActionReceiver
 import com.hyperisland.download.util.DebugLogStore
 import com.hyperisland.download.util.IconResolver
-import io.github.d4viddf.hyperisland_kit.HyperIslandNotification
-import io.github.d4viddf.hyperisland_kit.HyperPicture
-import io.github.d4viddf.hyperisland_kit.models.ImageTextInfoLeft
-import io.github.d4viddf.hyperisland_kit.models.ImageTextInfoRight
-import io.github.d4viddf.hyperisland_kit.models.PicInfo
-import io.github.d4viddf.hyperisland_kit.models.TextInfo
 
+/**
+ * Renders download progress directly onto HyperOS 3 Hyper Island via Android 16's official
+ * Live Updates API (POST_PROMOTED_NOTIFICATIONS + NotificationCompat.ProgressStyle +
+ * setRequestPromotedOngoing + setShortCriticalText).
+ *
+ * Works without root, without Xiaomi whitelist, and without music waveform!
+ */
 object NativeHyperIslandManager {
 
-    private const val CHANNEL_ID = "hyper_native_download_island_v3"
-    private const val NOTIFICATION_ID = 9003
-    private const val PIC_APP_ICON = "app_icon"
-    private const val PIC_TICK = "done_tick"
+    private const val CHANNEL_ID = "hyper_live_download_updates_v3"
+    private const val NOTIFICATION_ID = 9016
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var autoDismissRunnable: Runnable? = null
     private var lastPostedKey: String? = null
     private var isCurrentlyShowing = false
+    private var hasLoggedPromotionStatus = false
 
     fun ensureChannel(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
         if (nm.getNotificationChannel(CHANNEL_ID) != null) return
 
-        // HyperOS requires IMPORTANCE_HIGH (without setSilent on the notification itself) for Hyper Island
+        // Android 16 Live Updates require channel importance > IMPORTANCE_MIN
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Hyper Island Tiến độ tải",
-            NotificationManager.IMPORTANCE_HIGH
+            "Tiến độ tải trực tiếp (Live Updates)",
+            NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
-            description = "Hiển thị trực tiếp tiến độ tải lên Hyper Island gốc"
+            description = "Hiển thị trực tiếp tiến độ tải CH Play & Chrome lên Hyper Island"
             setSound(null, null)
             enableVibration(false)
             setShowBadge(false)
@@ -63,8 +61,7 @@ object NativeHyperIslandManager {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
         val isUpdate = isCurrentlyShowing && lastPostedKey == info.key
         val safePercent = info.percent.coerceIn(0, 100)
-        val detailLine = info.formatDetailLine()
-        val accentHex = if (info.isFinished) "#34C759" else info.sourceApp.accentHex
+        val accentColorInt = parseAccentColor(if (info.isFinished) "#34C759" else info.sourceApp.accentHex)
 
         val iconBitmap = IconResolver.resolveBestBitmap(
             context = context,
@@ -73,143 +70,93 @@ object NativeHyperIslandManager {
             sourcePackage = info.sourceApp.packageName
         )
 
-        val builder = HyperIslandNotification.Builder(
-            context = context,
-            businessName = "download_${info.sourceApp.name.lowercase()}",
-            ticker = "${info.title} • $detailLine"
-        )
-
-        builder.setShowNotification(true)
-        builder.setEnableFloat(!isUpdate)
-        builder.setIslandFirstFloat(!isUpdate)
-        builder.addPicture(HyperPicture(PIC_APP_ICON, iconBitmap))
-
-        builder.setChatInfo(
-            title = info.title,
-            content = detailLine,
-            pictureKey = PIC_APP_ICON
-        )
-
-        val extraPics = mutableMapOf<String, Icon>(
-            "miui.focus.pic_$PIC_APP_ICON" to Icon.createWithBitmap(iconBitmap)
-        )
-
-        if (info.isFinished) {
-            val tickIcon = Icon.createWithResource(context, R.drawable.ic_check_done)
-            builder.addPicture(HyperPicture(PIC_TICK, tickIcon))
-            extraPics["miui.focus.pic_$PIC_TICK"] = tickIcon
-
-            builder.setProgressBar(100, "#34C759")
-            builder.setBigIslandInfo(
-                left = ImageTextInfoLeft(
-                    type = 1,
-                    picInfo = PicInfo(1, PIC_APP_ICON),
-                    textInfo = TextInfo("100%", null)
-                ),
-                right = ImageTextInfoRight(
-                    type = 2,
-                    picInfo = PicInfo(1, PIC_TICK)
-                )
-            )
-            builder.setSmallIsland(PIC_TICK)
-            builder.setIslandConfig(
-                timeout = 5,
-                dismissible = true,
-                highlightColor = "#34C759"
-            )
-        } else if (info.isIndeterminate) {
-            builder.setBigIslandInfo(
-                left = ImageTextInfoLeft(
-                    type = 1,
-                    picInfo = PicInfo(1, PIC_APP_ICON),
-                    textInfo = TextInfo("", null)
-                ),
-                right = ImageTextInfoRight(
-                    type = 1,
-                    picInfo = PicInfo(1, PIC_APP_ICON),
-                    textInfo = TextInfo(info.statusText, null)
-                )
-            )
-            builder.setSmallIsland(PIC_APP_ICON)
-            builder.setIslandConfig(
-                dismissible = false,
-                highlightColor = accentHex
-            )
-        } else {
-            // Exact HyperOS 3 Focus/Island layout (matches HyperBridge DownloadTranslator & HyperIsland ToolKit Demo)
-            builder.setProgressBar(safePercent, accentHex)
-            builder.setBigIslandProgressCircle(
-                pictureKey = PIC_APP_ICON,
-                title = "",
-                progress = safePercent,
-                color = accentHex,
-                isCCW = true
-            )
-            builder.setSmallIslandCircularProgress(
-                pictureKey = PIC_APP_ICON,
-                progress = safePercent,
-                color = accentHex,
-                isCCW = true
-            )
-            // CRITICAL: dismissible MUST be false while downloading, otherwise HyperOS immediately hides the island!
-            builder.setIslandConfig(
-                dismissible = false,
-                highlightColor = accentHex
-            )
+        val titleLine = when {
+            info.isFinished -> "${info.title} (100%)"
+            info.isIndeterminate -> info.title
+            else -> "${info.title} ($safePercent%)"
         }
 
-        val resourceBundle = buildSafeResourceBundle(builder, extraPics)
-        val jsonParam = builder.buildJsonParam()
-        val tapIntent = buildTapPendingIntent(context, info)
+        val detailLine = when {
+            info.isFinished && !info.sizeText.isNullOrBlank() -> "Hoàn tất • ${info.sizeText}"
+            info.isFinished -> "Hoàn tất • ${info.sourceApp.displayName}"
+            !info.sizeText.isNullOrBlank() -> "${info.sourceApp.displayName} • ${info.sizeText}"
+            else -> "${info.statusText} • ${info.sourceApp.displayName}"
+        }
 
-        // Do NOT call setProgress(), setLargeIcon(), setSilent(true), or setCategory(CATEGORY_PROGRESS)
-        // because they cause HyperOS SystemUI to fall back to a standard Android progress notification!
+        // Short critical text shown directly on the Hyper Island pill (must be < 7 chars to never truncate)
+        val chipText = when {
+            info.isFinished -> "100%"
+            info.isIndeterminate -> "..."
+            else -> "$safePercent%"
+        }
+
+        val progressStyle = NotificationCompat.ProgressStyle()
+            .setStyledByProgress(true)
+            .setProgressSegments(
+                listOf(
+                    NotificationCompat.ProgressStyle.Segment(100)
+                        .setColor(accentColorInt)
+                )
+            )
+            .apply {
+                if (info.isIndeterminate && !info.isFinished) {
+                    setProgressIndeterminate(true)
+                } else {
+                    setProgress(if (info.isFinished) 100 else safePercent)
+                }
+            }
+
+        val tapIntent = buildTapPendingIntent(context, info)
+        val dismissActionIntent = buildDismissPendingIntent(context)
+
         val notifBuilder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_download_island)
-            .setContentTitle(info.title)
+            .setLargeIcon(iconBitmap)
+            .setContentTitle(titleLine)
             .setContentText(detailLine)
+            .setSubText(info.sourceApp.displayName)
             .setContentIntent(tapIntent)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setOngoing(!info.isFinished)
-            .setAutoCancel(false)
+            .setAutoCancel(info.isFinished)
             .setOnlyAlertOnce(isUpdate)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .addExtras(resourceBundle)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setRequestPromotedOngoing(true)
+            .setShortCriticalText(chipText)
+            .setStyle(progressStyle)
+            .addAction(0, "Ẩn", dismissActionIntent)
 
         val notification = notifBuilder.build()
-        notification.extras.putString("miui.focus.param", jsonParam)
+
+        if (!hasLoggedPromotionStatus) {
+            hasLoggedPromotionStatus = true
+            val canPromote = canPostPromotedNotifications(context)
+            val promotable = if (Build.VERSION.SDK_INT >= 36) {
+                try {
+                    notification.hasPromotableCharacteristics()
+                } catch (_: Throwable) {
+                    null
+                }
+            } else {
+                null
+            }
+            DebugLogStore.log(
+                "LiveUpdate",
+                "API=${Build.VERSION.SDK_INT}, canPromote=$canPromote, promotable=$promotable, chip=$chipText"
+            )
+        }
 
         try {
             nm.notify(NOTIFICATION_ID, notification)
             isCurrentlyShowing = true
             lastPostedKey = info.key
         } catch (e: Exception) {
-            DebugLogStore.log("IslandErr", e.message ?: "notify failed")
+            DebugLogStore.log("LiveErr", e.message ?: "notify failed")
         }
 
         if (info.isFinished) {
             scheduleDismiss(context, 3000L)
         }
-    }
-
-    /**
-     * Ensures `miui.focus.pics` is always populated in the notification extras even if
-     * `HyperIslandNotification.isSupported()` returns false due to OEM manufacturer string differences.
-     */
-    private fun buildSafeResourceBundle(
-        builder: HyperIslandNotification,
-        fallbackPics: Map<String, Icon>
-    ): Bundle {
-        val bundle = builder.buildResourceBundle()
-        val existingPics = bundle.getBundle("miui.focus.pics")
-        if (existingPics == null || existingPics.isEmpty) {
-            val picsBundle = Bundle()
-            fallbackPics.forEach { (key, icon) ->
-                picsBundle.putParcelable(key, icon)
-            }
-            bundle.putBundle("miui.focus.pics", picsBundle)
-        }
-        return bundle
     }
 
     fun dismiss(context: Context) {
@@ -218,6 +165,23 @@ object NativeHyperIslandManager {
         nm?.cancel(NOTIFICATION_ID)
         isCurrentlyShowing = false
         lastPostedKey = null
+        hasLoggedPromotionStatus = false
+    }
+
+    fun canPostPromotedNotifications(context: Context): Boolean {
+        return try {
+            NotificationManagerCompat.from(context).canPostPromotedNotifications()
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun parseAccentColor(hex: String): Int {
+        return try {
+            Color.parseColor(hex)
+        } catch (_: Exception) {
+            Color.parseColor("#4285F4")
+        }
     }
 
     private fun scheduleDismiss(context: Context, delayMs: Long) {
@@ -246,45 +210,15 @@ object NativeHyperIslandManager {
         )
     }
 
-    fun isKitSupported(context: Context): Boolean {
-        return try {
-            HyperIslandNotification.isSupported(context)
-        } catch (_: Exception) {
-            false
+    private fun buildDismissPendingIntent(context: Context): PendingIntent {
+        val intent = Intent(context, IslandActionReceiver::class.java).apply {
+            action = IslandActionReceiver.ACTION_DISMISS_ISLAND
         }
-    }
-
-    fun isSupportIsland(): Boolean {
-        return getSystemPropertyBoolean("persist.sys.feature.island", false)
-    }
-
-    fun getFocusProtocolVersion(context: Context): Int {
-        return try {
-            Settings.System.getInt(context.contentResolver, "notification_focus_protocol", 0)
-        } catch (_: Exception) {
-            0
-        }
-    }
-
-    fun hasFocusPermission(context: Context): Boolean {
-        return try {
-            val uri = "content://miui.statusbar.notification.public".toUri()
-            val extras = Bundle().apply { putString("package", context.packageName) }
-            val result = context.contentResolver.call(uri, "canShowFocus", null, extras)
-            result?.getBoolean("canShowFocus", false) ?: false
-        } catch (_: Exception) {
-            false
-        }
-    }
-
-    @SuppressLint("PrivateApi")
-    private fun getSystemPropertyBoolean(key: String, defaultValue: Boolean): Boolean {
-        return try {
-            val clazz = Class.forName("android.os.SystemProperties")
-            val method = clazz.getDeclaredMethod("getBoolean", String::class.java, Boolean::class.javaPrimitiveType)
-            (method.invoke(null, key, defaultValue) as? Boolean) ?: defaultValue
-        } catch (_: Exception) {
-            defaultValue
-        }
+        return PendingIntent.getBroadcast(
+            context,
+            2002,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
     }
 }
