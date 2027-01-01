@@ -15,6 +15,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.switchmaterial.SwitchMaterial
 import com.hyperisland.download.island.NativeHyperIslandManager
@@ -62,6 +64,13 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+
+        val rootView = findViewById<android.view.View>(R.id.rootScrollView)
+        ViewCompat.setOnApplyWindowInsetsListener(rootView) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
 
         DirectPackageInstallerMonitor.start(this)
 
@@ -163,6 +172,7 @@ class MainActivity : AppCompatActivity() {
         val supportIsland = NativeHyperIslandManager.isSupportIsland()
         val focusProtocol = NativeHyperIslandManager.getFocusProtocolVersion(this)
         val hasFocus = NativeHyperIslandManager.hasFocusPermission(this)
+        val kitSupported = NativeHyperIslandManager.isKitSupported(this)
         val directActive = DirectPackageInstallerMonitor.isRegistered
         val listenerEnabled = isNotificationListenerEnabled()
         val listenerBound = DownloadNotificationListener.isConnected
@@ -177,9 +187,9 @@ class MainActivity : AppCompatActivity() {
 
         tvDiagnostics.text = buildString {
             append("• Hyper Island gốc: ")
-            append(if (supportIsland) "Có hỗ trợ (Protocol v$focusProtocol)\n" else "Không phát hiện cờ Island\n")
+            append(if (supportIsland) "Có hỗ trợ (Protocol v$focusProtocol, ${Build.MANUFACTURER})\n" else "Không phát hiện cờ Island\n")
             append("• Quyền Focus/Island: ")
-            append(if (hasFocus) "Đã bật ✓\n" else "Chưa bật (Bấm nút bên dưới để kiểm tra)\n")
+            append(if (hasFocus) "Đã bật ✓ (Kit: ${if (kitSupported) "OK" else "Fallback"})\n" else "Chưa bật (Bấm nút bên dưới để kiểm tra)\n")
             append("• Kết nối thẳng CH Play (PackageInstaller): ")
             append(if (directActive) "Đang chạy ✓\n" else "Chưa kích hoạt\n")
             append("• Cầu nối Chrome/Tải file: ")

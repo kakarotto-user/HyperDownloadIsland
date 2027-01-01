@@ -2,6 +2,7 @@ package com.hyperisland.download.service
 
 import android.content.Context
 import android.content.pm.PackageInstaller
+import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
 import com.hyperisland.download.model.DownloadInfo
@@ -10,6 +11,7 @@ import com.hyperisland.download.util.AppPrefs
 import com.hyperisland.download.util.DebugLogStore
 import com.hyperisland.download.util.IconResolver
 import com.hyperisland.download.util.SizeFormatter
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
 /**
@@ -18,12 +20,21 @@ import kotlin.math.roundToInt
  */
 object DirectPackageInstallerMonitor {
 
+    private data class CachedSession(
+        val title: String,
+        val sourceApp: SourceApp,
+        val packageName: String?,
+        val iconBitmap: Bitmap?,
+        val totalBytes: Long
+    )
+
     @Volatile
     var isRegistered: Boolean = false
         private set
 
     private var callback: PackageInstaller.SessionCallback? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val sessionCache = ConcurrentHashMap<Int, CachedSession>()
 
     @Synchronized
     fun start(context: Context) {
@@ -52,24 +63,22 @@ object DirectPackageInstallerMonitor {
 
             override fun onFinished(sessionId: Int, success: Boolean) {
                 val key = "direct_session_$sessionId"
-                if (success) {
-                    val info = installer.getSessionInfo(sessionId)
-                    val title = resolveTitle(appContext, info)
-                    val source = SourceApp.fromPackage(info?.installerPackageName) ?: SourceApp.PLAY_STORE
+                val cached = sessionCache.remove(sessionId)
+                if (success && cached != null) {
                     DownloadCoordinator.onUpdate(
                         appContext,
                         DownloadInfo(
                             key = key,
-                            sourceApp = source,
-                            title = title,
+                            sourceApp = cached.sourceApp,
+                            title = cached.title,
                             percent = 100,
-                            sizeText = info?.size?.takeIf { it > 0L }?.let { SizeFormatter.formatBytes(it) },
+                            sizeText = cached.totalBytes.takeIf { it > 0L }?.let { SizeFormatter.formatBytes(it) },
                             statusText = "Đã cài đặt",
                             isIndeterminate = false,
                             isFinished = true,
                             isDirect = true,
-                            targetPackageName = info?.appPackageName,
-                            iconBitmap = info?.appIcon
+                            targetPackageName = cached.packageName,
+                            iconBitmap = cached.iconBitmap
                         )
                     )
                 } else {
@@ -84,7 +93,6 @@ object DirectPackageInstallerMonitor {
             isRegistered = true
             DebugLogStore.log("Direct", "Đã kết nối trực tiếp PackageInstaller (CH Play / Cài đặt)")
 
-            // Pick up any already active sessions
             installer.allSessions.forEach { session ->
                 if (session.isActive) {
                     handleSessionUpdate(appContext, installer, session.sessionId, session.progress)
@@ -121,8 +129,19 @@ object DirectPackageInstallerMonitor {
             null
         }
 
-        val title = resolveTitle(context, info)
-        val icon = info.appIcon ?: IconResolver.resolveAppIcon(context, info.appPackageName)
+        val prev = sessionCache[sessionId]
+        val title = resolveTitle(context, info) ?: prev?.title ?: "Đang cài đặt ứng dụng"
+        val icon = info.appIcon
+            ?: IconResolver.resolveAppIcon(context, info.appPackageName)
+            ?: prev?.iconBitmap
+
+        sessionCache[sessionId] = CachedSession(
+            title = title,
+            sourceApp = source,
+            packageName = info.appPackageName ?: prev?.packageName,
+            iconBitmap = icon,
+            totalBytes = if (totalBytes > 0L) totalBytes else (prev?.totalBytes ?: -1L)
+        )
 
         val statusText = when {
             percent >= 95 -> "Đang cài đặt"
@@ -142,13 +161,13 @@ object DirectPackageInstallerMonitor {
                 isIndeterminate = false,
                 isFinished = false,
                 isDirect = true,
-                targetPackageName = info.appPackageName,
+                targetPackageName = info.appPackageName ?: prev?.packageName,
                 iconBitmap = icon
             )
         )
     }
 
-    private fun resolveTitle(context: Context, info: PackageInstaller.SessionInfo?): String {
+    private fun resolveTitle(context: Context, info: PackageInstaller.SessionInfo?): String? {
         val label = info?.appLabel?.toString()?.trim()
         if (!label.isNullOrBlank()) return label
 
@@ -162,6 +181,6 @@ object DirectPackageInstallerMonitor {
             }
             return pkg.substringAfterLast('.')
         }
-        return "Đang cài đặt ứng dụng"
+        return null
     }
 }

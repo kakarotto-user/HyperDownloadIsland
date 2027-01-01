@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.drawable.Icon
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -26,8 +28,8 @@ import io.github.d4viddf.hyperisland_kit.models.TextInfo
 
 object NativeHyperIslandManager {
 
-    private const val CHANNEL_ID = "hyper_native_download_island_v2"
-    private const val NOTIFICATION_ID = 9002
+    private const val CHANNEL_ID = "hyper_native_download_island_v3"
+    private const val NOTIFICATION_ID = 9003
     private const val PIC_APP_ICON = "app_icon"
     private const val PIC_TICK = "done_tick"
 
@@ -40,13 +42,13 @@ object NativeHyperIslandManager {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
         if (nm.getNotificationChannel(CHANNEL_ID) != null) return
 
-        // HyperOS requires DEFAULT or HIGH importance for native Focus/Hyper Island display
+        // HyperOS requires IMPORTANCE_HIGH (without setSilent on the notification itself) for Hyper Island
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Hyper Island Tiến độ tải (Native)",
+            "Hyper Island Tiến độ tải",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Hiển thị trực tiếp tiến độ tải lên Hyper Island (không sóng nhạc)"
+            description = "Hiển thị trực tiếp tiến độ tải lên Hyper Island gốc"
             setSound(null, null)
             enableVibration(false)
             setShowBadge(false)
@@ -85,12 +87,18 @@ object NativeHyperIslandManager {
         builder.setChatInfo(
             title = info.title,
             content = detailLine,
-            pictureKey = PIC_APP_ICON,
-            appPkg = info.targetPackageName ?: info.sourceApp.packageName
+            pictureKey = PIC_APP_ICON
+        )
+
+        val extraPics = mutableMapOf<String, Icon>(
+            "miui.focus.pic_$PIC_APP_ICON" to Icon.createWithBitmap(iconBitmap)
         )
 
         if (info.isFinished) {
-            builder.addPicture(HyperPicture(PIC_TICK, context, R.drawable.ic_check_done))
+            val tickIcon = Icon.createWithResource(context, R.drawable.ic_check_done)
+            builder.addPicture(HyperPicture(PIC_TICK, tickIcon))
+            extraPics["miui.focus.pic_$PIC_TICK"] = tickIcon
+
             builder.setProgressBar(100, "#34C759")
             builder.setBigIslandInfo(
                 left = ImageTextInfoLeft(
@@ -100,8 +108,7 @@ object NativeHyperIslandManager {
                 ),
                 right = ImageTextInfoRight(
                     type = 2,
-                    picInfo = PicInfo(1, PIC_TICK),
-                    textInfo = TextInfo("Xong", null)
+                    picInfo = PicInfo(1, PIC_TICK)
                 )
             )
             builder.setSmallIsland(PIC_TICK)
@@ -115,63 +122,58 @@ object NativeHyperIslandManager {
                 left = ImageTextInfoLeft(
                     type = 1,
                     picInfo = PicInfo(1, PIC_APP_ICON),
-                    textInfo = TextInfo(info.statusText, null)
+                    textInfo = TextInfo("", null)
                 ),
                 right = ImageTextInfoRight(
                     type = 1,
                     picInfo = PicInfo(1, PIC_APP_ICON),
-                    textInfo = TextInfo(info.title.take(14), null)
+                    textInfo = TextInfo(info.statusText, null)
                 )
             )
             builder.setSmallIsland(PIC_APP_ICON)
             builder.setIslandConfig(
-                timeout = 120,
-                dismissible = true,
+                dismissible = false,
                 highlightColor = accentHex
             )
         } else {
-            // Native linear progress bar in expanded card
+            // Exact HyperOS 3 Focus/Island layout (matches HyperBridge DownloadTranslator & HyperIsland ToolKit Demo)
             builder.setProgressBar(safePercent, accentHex)
-            // Native pill: Left = Real App Icon + "%", Right = Native Circular Progress Ring (NO music wave!)
             builder.setBigIslandProgressCircle(
                 pictureKey = PIC_APP_ICON,
-                title = "$safePercent%",
+                title = "",
                 progress = safePercent,
                 color = accentHex,
-                isCCW = false
+                isCCW = true
             )
-            // Small island when coexisting with music: App icon inside circular progress ring
             builder.setSmallIslandCircularProgress(
                 pictureKey = PIC_APP_ICON,
                 progress = safePercent,
                 color = accentHex,
-                isCCW = false
+                isCCW = true
             )
+            // CRITICAL: dismissible MUST be false while downloading, otherwise HyperOS immediately hides the island!
             builder.setIslandConfig(
-                timeout = 120,
-                dismissible = true,
+                dismissible = false,
                 highlightColor = accentHex
             )
         }
 
-        val resourceBundle = builder.buildResourceBundle()
+        val resourceBundle = buildSafeResourceBundle(builder, extraPics)
         val jsonParam = builder.buildJsonParam()
-
         val tapIntent = buildTapPendingIntent(context, info)
 
+        // Do NOT call setProgress(), setLargeIcon(), setSilent(true), or setCategory(CATEGORY_PROGRESS)
+        // because they cause HyperOS SystemUI to fall back to a standard Android progress notification!
         val notifBuilder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_download_island)
-            .setLargeIcon(iconBitmap)
             .setContentTitle(info.title)
             .setContentText(detailLine)
             .setContentIntent(tapIntent)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setOngoing(!info.isFinished)
-            .setOnlyAlertOnce(true)
-            .setSilent(true)
+            .setAutoCancel(false)
+            .setOnlyAlertOnce(isUpdate)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setProgress(100, safePercent, info.isIndeterminate && !info.isFinished)
             .addExtras(resourceBundle)
 
         val notification = notifBuilder.build()
@@ -188,6 +190,26 @@ object NativeHyperIslandManager {
         if (info.isFinished) {
             scheduleDismiss(context, 3000L)
         }
+    }
+
+    /**
+     * Ensures `miui.focus.pics` is always populated in the notification extras even if
+     * `HyperIslandNotification.isSupported()` returns false due to OEM manufacturer string differences.
+     */
+    private fun buildSafeResourceBundle(
+        builder: HyperIslandNotification,
+        fallbackPics: Map<String, Icon>
+    ): Bundle {
+        val bundle = builder.buildResourceBundle()
+        val existingPics = bundle.getBundle("miui.focus.pics")
+        if (existingPics == null || existingPics.isEmpty) {
+            val picsBundle = Bundle()
+            fallbackPics.forEach { (key, icon) ->
+                picsBundle.putParcelable(key, icon)
+            }
+            bundle.putBundle("miui.focus.pics", picsBundle)
+        }
+        return bundle
     }
 
     fun dismiss(context: Context) {
@@ -222,6 +244,14 @@ object NativeHyperIslandManager {
             launchIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+    }
+
+    fun isKitSupported(context: Context): Boolean {
+        return try {
+            HyperIslandNotification.isSupported(context)
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun isSupportIsland(): Boolean {
