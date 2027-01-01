@@ -2,20 +2,30 @@ package com.hyperisland.download.service
 
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import com.hyperisland.download.model.DownloadInfo
 import com.hyperisland.download.parser.DownloadNotificationParser
 import com.hyperisland.download.util.AppPrefs
-import java.util.concurrent.ConcurrentHashMap
+import com.hyperisland.download.util.DebugLogStore
 
 class DownloadNotificationListener : NotificationListenerService() {
 
-    private val activeDownloads = ConcurrentHashMap<String, DownloadInfo>()
+    override fun onCreate() {
+        super.onCreate()
+        DirectPackageInstallerMonitor.start(this)
+    }
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        isConnected = true
+        DirectPackageInstallerMonitor.start(this)
+        DebugLogStore.log("Listener", "Cầu nối thông báo Chrome/CH Play đã kết nối")
         activeNotifications?.forEach { sbn ->
             handleNotification(sbn)
         }
+    }
+
+    override fun onListenerDisconnected() {
+        isConnected = false
+        super.onListenerDisconnected()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -25,37 +35,27 @@ class DownloadNotificationListener : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         if (sbn == null) return
-        if (activeDownloads.remove(sbn.key) != null) {
-            syncIslandState()
-        }
+        DownloadCoordinator.onRemoved(this, "notif_${sbn.key}")
     }
 
     private fun handleNotification(sbn: StatusBarNotification) {
-        val parsed = DownloadNotificationParser.parse(sbn)
+        val parsed = DownloadNotificationParser.parse(this, sbn)
         if (parsed == null) {
-            if (activeDownloads.remove(sbn.key) != null) {
-                syncIslandState()
-            }
+            DownloadCoordinator.onRemoved(this, "notif_${sbn.key}")
             return
         }
 
         if (!AppPrefs.isEnabled(this, parsed.sourceApp)) {
-            if (activeDownloads.remove(sbn.key) != null) {
-                syncIslandState()
-            }
+            DownloadCoordinator.onRemoved(this, "notif_${sbn.key}")
             return
         }
 
-        activeDownloads[sbn.key] = parsed
-        syncIslandState()
+        DownloadCoordinator.onUpdate(this, parsed)
     }
 
-    private fun syncIslandState() {
-        val latest = activeDownloads.values.maxByOrNull { it.timestamp }
-        if (latest != null) {
-            MediaIslandService.update(this, latest)
-        } else {
-            MediaIslandService.stop(this)
-        }
+    companion object {
+        @Volatile
+        var isConnected: Boolean = false
+            private set
     }
 }

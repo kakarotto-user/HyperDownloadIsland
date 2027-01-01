@@ -1,18 +1,10 @@
-# Hyper Download Island
+# Hyper Download Island (v2.0)
 
-Ứng dụng Android làm trung gian đọc tiến độ tải / cập nhật từ **CH Play**, **Chrome** và **Trình tải xuống hệ thống**, sau đó đẩy lên **Hyper Island** gốc của HyperOS thông qua cơ chế **Media Playback** (không cần Root).
+Ứng dụng Android hiển thị tiến độ tải/cập nhật từ **CH Play** và **Chrome** lên **Hyper Island gốc của HyperOS 3** (không cần Root, **không hiện sóng nhạc**).
 
-## Tính năng
-- Hiển thị tiến độ tải dạng `%` kèm dung lượng (ví dụ: `45% • 320.68mb/2.5gb`).
-- Thanh tua nhạc trên Hyper Island phản ánh đúng `%` tiến độ thực tế.
-- Tự động vẽ vòng tròn `%` làm ảnh bìa thu nhỏ để nhìn nhanh ngay trên thanh trạng thái.
-- Không chiếm `AudioFocus`, không làm tắt nhạc đang phát.
-- Tự động ẩn khi tải xong hoặc bị hủy.
-
-## Hướng dẫn cài đặt & kích hoạt trên HyperOS
-1. Tải file `app-debug.apk` từ mục **Actions** (Artifact `HyperDownloadIsland-debug-apk`).
-2. Cài đặt APK và mở ứng dụng **Hyper Download Island**.
-3. Bấm **Mở quyền Đọc thông báo** và bật cho *Hyper Download Island*.
-4. Bấm **Cấp quyền gửi thông báo**.
-5. Bấm **Chạy thử** một lần để hệ thống HyperOS nhận diện phiên Media.
-6. Vào **Cài đặt → Hyper Island → Media playback** và đảm bảo công tắc của **Hyper Download Island** đang bật.
+## Điểm mới ở v2.0
+- **Hyper Island gốc (`miui.focus.param` qua `hyperisland_kit`)**: Hiển thị vòng tròn tiến độ + thanh tiến độ gốc của HyperOS 3, **không dùng MediaSession nên không còn sóng nhạc** và không đụng nhạc đang phát.
+- **Đồng bộ 100% + Icon app thật**: Cập nhật `%`, dung lượng (vd `118.30mb/130mb` hoặc `320.68mb/2.5gb`), thanh tiến độ và **icon thật của ứng dụng đang tải** trong cùng một lần cập nhật.
+- **Kết nối trực tiếp `PackageInstaller`**: Lắng nghe thẳng phiên cài đặt/tải từ CH Play / GetApps / APK thông qua API `PackageInstaller.SessionCallback` của Android mà không phụ thuộc hoàn toàn vào việc đọc thông báo.
+- **Sửa triệt để lỗi chạy nền trên Android 15/16**: Bỏ `startForegroundService(mediaPlayback)` gây crash `ForegroundServiceStartNotAllowedException` khi chạy nền.
+- **Hỗ trợ tính tự động dung lượng từ chuỗi `91% of 130 MB`** của CH Play thành `118.30mb/130mb`.
