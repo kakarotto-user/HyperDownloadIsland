@@ -16,15 +16,26 @@ object DownloadCoordinator {
     fun onUpdate(context: Context, info: DownloadInfo) {
         val existing = activeDownloads[info.key]
 
-        // Enrich missing icon or sizeText from peer source (e.g. direct session + notification)
-        val peerWithSameTitle = activeDownloads.values.firstOrNull {
-            it.key != info.key && it.title.equals(info.title, ignoreCase = true)
+        // Find matching peer from same source app (e.g. Direct PackageInstaller + Play Store Notification)
+        val peer = activeDownloads.values.firstOrNull {
+            it.key != info.key && (
+                it.title.equals(info.title, ignoreCase = true) ||
+                    (it.sourceApp == info.sourceApp && it.isDirect != info.isDirect)
+                )
+        }
+
+        val bestTitle = when {
+            !DirectPackageInstallerMonitor.isGenericTitle(info.title) -> info.title
+            existing != null && !DirectPackageInstallerMonitor.isGenericTitle(existing.title) -> existing.title
+            peer != null && !DirectPackageInstallerMonitor.isGenericTitle(peer.title) -> peer.title
+            else -> info.title
         }
 
         val merged = info.copy(
-            iconBitmap = info.iconBitmap ?: existing?.iconBitmap ?: peerWithSameTitle?.iconBitmap,
-            sizeText = info.sizeText ?: existing?.sizeText ?: peerWithSameTitle?.sizeText,
-            targetPackageName = info.targetPackageName ?: existing?.targetPackageName ?: peerWithSameTitle?.targetPackageName
+            title = bestTitle,
+            iconBitmap = info.iconBitmap ?: existing?.iconBitmap ?: peer?.iconBitmap,
+            sizeText = info.sizeText ?: existing?.sizeText ?: peer?.sizeText,
+            targetPackageName = info.targetPackageName ?: existing?.targetPackageName ?: peer?.targetPackageName
         )
 
         activeDownloads[merged.key] = merged
@@ -71,7 +82,6 @@ object DownloadCoordinator {
     }
 
     private fun renderLatest(context: Context) {
-        // Prefer direct PackageInstaller sessions when timestamps are close, otherwise most recent
         val latest = activeDownloads.values.maxWithOrNull(
             compareBy<DownloadInfo> { it.timestamp }.thenBy { if (it.isDirect) 1 else 0 }
         )

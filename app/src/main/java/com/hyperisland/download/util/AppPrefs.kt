@@ -5,10 +5,21 @@ import com.hyperisland.download.model.SourceApp
 
 object AppPrefs {
     private const val PREF_NAME = "hyper_download_prefs"
+    private const val KEY_BG_KEEP_ALIVE = "bg_keep_alive_enabled"
     private const val KEY_DIRECT_INSTALLER = "monitor_direct_installer"
     private const val KEY_PLAY_STORE = "monitor_play_store"
     private const val KEY_CHROME = "monitor_chrome"
     private const val KEY_DOWNLOAD_MGR = "monitor_download_manager"
+
+    fun isBackgroundKeepAliveEnabled(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_BG_KEEP_ALIVE, true)
+    }
+
+    fun setBackgroundKeepAliveEnabled(context: Context, enabled: Boolean) {
+        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_BG_KEEP_ALIVE, enabled).apply()
+    }
 
     fun isDirectInstallerEnabled(context: Context): Boolean {
         val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)

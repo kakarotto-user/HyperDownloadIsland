@@ -71,6 +71,15 @@
                     app:cornerRadius="12dp" />
 
                 <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnBatterySettings"
+                    style="@style/Widget.Material3.Button.TonalButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="Bỏ giới hạn pin (Không bị đóng băng)"
+                    app:cornerRadius="12dp" />
+
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnNotificationPerm"
                     style="@style/Widget.Material3.Button.TonalButton"
                     android:layout_width="match_parent"
@@ -113,10 +122,17 @@
                     android:textStyle="bold" />
 
                 <com.google.android.material.switchmaterial.SwitchMaterial
-                    android:id="@+id/switchDirectInstaller"
+                    android:id="@+id/switchKeepAlive"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
+                    android:text="Chạy nền tức thì (tự bật Island từ CH Play)"
+                    android:textColor="#E2E2EC" />
+
+                <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/switchDirectInstaller"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
                     android:text="Kết nối thẳng CH Play / Cài APK (PackageInstaller)"
                     android:textColor="#E2E2EC" />
 

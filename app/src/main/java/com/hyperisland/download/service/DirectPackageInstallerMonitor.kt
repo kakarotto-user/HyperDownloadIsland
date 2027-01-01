@@ -20,6 +20,11 @@ import kotlin.math.roundToInt
  */
 object DirectPackageInstallerMonitor {
 
+    private val GENERIC_LABELS = setOf(
+        "downloading", "installing", "updating", "pending", "download",
+        "đang tải", "đang cài đặt", "đang cập nhật", "đang chờ"
+    )
+
     private data class CachedSession(
         val title: String,
         val sourceApp: SourceApp,
@@ -130,7 +135,14 @@ object DirectPackageInstallerMonitor {
         }
 
         val prev = sessionCache[sessionId]
-        val title = resolveTitle(context, info) ?: prev?.title ?: "Đang cài đặt ứng dụng"
+        val resolvedTitle = resolveTitle(context, info)
+        val title = when {
+            resolvedTitle != null && !isGenericTitle(resolvedTitle) -> resolvedTitle
+            prev != null && !isGenericTitle(prev.title) -> prev.title
+            resolvedTitle != null -> resolvedTitle
+            else -> "Đang tải ứng dụng"
+        }
+
         val icon = info.appIcon
             ?: IconResolver.resolveAppIcon(context, info.appPackageName)
             ?: prev?.iconBitmap
@@ -167,9 +179,17 @@ object DirectPackageInstallerMonitor {
         )
     }
 
+    fun isGenericTitle(title: String?): Boolean {
+        val clean = title?.trim()?.lowercase() ?: return true
+        return clean.isBlank() ||
+            clean in GENERIC_LABELS ||
+            clean == "đang tải ứng dụng" ||
+            clean == "đang cài đặt ứng dụng"
+    }
+
     private fun resolveTitle(context: Context, info: PackageInstaller.SessionInfo?): String? {
         val label = info?.appLabel?.toString()?.trim()
-        if (!label.isNullOrBlank()) return label
+        if (!label.isNullOrBlank() && !isGenericTitle(label)) return label
 
         val pkg = info?.appPackageName
         if (!pkg.isNullOrBlank()) {
@@ -179,8 +199,10 @@ object DirectPackageInstallerMonitor {
                 if (appName.isNotBlank()) return appName
             } catch (_: Exception) {
             }
-            return pkg.substringAfterLast('.')
+            val pretty = pkg.substringAfterLast('.')
+                .replaceFirstChar { it.uppercaseChar() }
+            if (pretty.isNotBlank()) return pretty
         }
-        return null
+        return label?.takeIf { it.isNotBlank() }
     }
 }
