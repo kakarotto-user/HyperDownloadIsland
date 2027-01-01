@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.HyperDownloadIsland" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#4285F4</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="android:statusBarColor">#0E0E12</item>
+        <item name="android:navigationBarColor">#0E0E12</item>
+    </style>
+</resources>
